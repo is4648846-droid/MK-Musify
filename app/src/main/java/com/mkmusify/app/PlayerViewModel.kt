@@ -148,7 +148,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         } catch (_: Exception) {
-            // MediaStore or permission error
+            // Permission or MediaStore error
         }
 
         tracks = found
