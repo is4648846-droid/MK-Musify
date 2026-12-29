@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MusifyTheme(vm.paletteId) {
-                VantaApp(vm)
+                KanonApp(vm)
             }
         }
     }
@@ -67,7 +67,7 @@ fun MusifyTheme(paletteId: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun VantaApp(vm: PlayerViewModel) {
+fun KanonApp(vm: PlayerViewModel) {
     val context = LocalContext.current
     var tab by remember { mutableStateOf("Home") }
     var search by remember { mutableStateOf("") }
@@ -175,14 +175,14 @@ fun VantaApp(vm: PlayerViewModel) {
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "VANTA",
+                            "KANON",
                             fontSize = 27.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Charcoal,
                             letterSpacing = 4.sp
                         )
                         Text(
-                            "Your music. Your moment. · Creator: KANON",
+                            "Creator: KANON",
                             color = Grey,
                             fontSize = 12.sp
                         )
@@ -234,37 +234,8 @@ fun VantaApp(vm: PlayerViewModel) {
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(13.dp)
                             ) {
-                                item {
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(24.dp))
-                                            .background(Brush.linearGradient(listOf(Color(0xFF202331), LocalMusifyPalette.current.accent)))
-                                            .padding(24.dp)
-                                    ) {
-                                        Column {
-                                            Text(
-                                                "YOUR SOUND.",
-                                                color = WarmGrey,
-                                                fontSize = 12.sp,
-                                                letterSpacing = 2.sp
-                                            )
-                                            Spacer(Modifier.height(8.dp))
-                                            Text(
-                                                "Feel the\nMusic.",
-                                                color = Color.White,
-                                                fontSize = 35.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                lineHeight = 40.sp
-                                            )
-                                            Text(
-                                                "${vm.tracks.size} songs on your device",
-                                                color = Color.LightGray,
-                                                fontSize = 13.sp
-                                            )
-                                        }
-                                    }
-                                }
+
+                                item { DesignBanner(vm.tracks.size) }
 
                                 item {
                                     Row(
@@ -423,23 +394,16 @@ fun NavItem(
     selected: String,
     onClick: () -> Unit
 ) {
+    val active = selected == label
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 22.dp, vertical = 4.dp)
+        modifier = Modifier.clip(RoundedCornerShape(22.dp)).clickable { onClick() }
+            .background(if (active) WarmGrey.copy(alpha = .16f) else Color.Transparent)
+            .padding(horizontal = 22.dp, vertical = 6.dp)
     ) {
-        Text(
-            symbol,
-            fontSize = 23.sp,
-            color = if (selected == label) Charcoal else Grey
-        )
-        Text(
-            label,
-            fontSize = 11.sp,
-            color = if (selected == label) Charcoal else Grey
-        )
+        Text(symbol, fontSize = 23.sp, color = if (active) WarmGrey else Grey)
+        Text(label, fontSize = 11.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+            color = if (active) Charcoal else Grey)
     }
 }
 
@@ -597,23 +561,8 @@ fun FullPlayer(
 
         Spacer(Modifier.weight(1f))
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = 290.dp)
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF202331), LocalMusifyPalette.current.accent))),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                "VANTA\n♪",
-                color = Color.White,
-                fontSize = 55.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 65.sp
-            )
-        }
+        DesignArtwork(track.id.hashCode(), Modifier.fillMaxWidth().heightIn(max = 290.dp)
+            .aspectRatio(1f).clip(RoundedCornerShape(28.dp)))
 
         Spacer(Modifier.height(30.dp))
 
@@ -678,7 +627,7 @@ fun FullPlayer(
             ) {
                 Text(
                     if (playing) "Ⅱ" else "▶",
-                    color = Color.White,
+                    color = Ivory,
                     fontSize = 26.sp
                 )
             }
