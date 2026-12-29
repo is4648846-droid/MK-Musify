@@ -1,1 +1,5 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#A970FF" android:pathData="M34,76V32h8l12,20 12,-20h8v44h-9V49L54,66 43,49v27z"/></vector>
+
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/play_store_icon_512"
+    android:gravity="center"
+    android:antialias="true" />
