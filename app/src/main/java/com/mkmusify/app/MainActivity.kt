@@ -1,10 +1,14 @@
-
 package com.mkmusify.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.viewModels
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,14 +22,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.media3.common.Player
 import kotlinx.coroutines.delay
 
 private val Ivory = Color(0xFFF5F4F0)
 private val Charcoal = Color(0xFF242424)
-private val CardWhite = Color(0xFFFFFFFF)
+private val CardWhite = Color.White
 private val Grey = Color(0xFF858585)
 private val WarmGrey = Color(0xFFA49B8C)
 
@@ -36,7 +44,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MusifyTheme {
-                MusifyApp(vm)
+                VantaApp(vm)
             }
         }
     }
@@ -58,20 +66,44 @@ fun MusifyTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun MusifyApp(vm: PlayerViewModel) {
+fun VantaApp(vm: PlayerViewModel) {
+    val context = LocalContext.current
     var tab by remember { mutableStateOf("Home") }
     var search by remember { mutableStateOf("") }
     var fullPlayer by remember { mutableStateOf(false) }
-
-    val current = vm.current
-    val playing = vm.playing
-    val favourites = vm.favourites
-
     var progress by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(current, playing) {
+    val permission = remember {
+        if (Build.VERSION.SDK_INT >= 33) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    }
+
+    fun hasAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            permission
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    var allowed by remember { mutableStateOf(hasAudioPermission()) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        allowed = granted
+        if (granted) vm.scanDeviceAudio()
+    }
+
+    LaunchedEffect(Unit) {
+        if (allowed) vm.scanDeviceAudio()
+    }
+
+    LaunchedEffect(vm.current, vm.playing) {
         while (true) {
-            progress = vm.progress().coerceIn(0f, 1f)
+            progress = vm.progress()
             delay(500)
         }
     }
@@ -81,7 +113,7 @@ fun MusifyApp(vm: PlayerViewModel) {
         bottomBar = {
             if (!fullPlayer) {
                 Row(
-                    modifier = Modifier
+                    Modifier
                         .fillMaxWidth()
                         .background(CardWhite)
                         .padding(vertical = 12.dp),
@@ -95,220 +127,274 @@ fun MusifyApp(vm: PlayerViewModel) {
         }
     ) { padding ->
 
-        if (fullPlayer && current != null) {
+        if (fullPlayer && vm.current != null) {
             FullPlayer(
-                track = current,
-                playing = playing,
+                track = vm.current!!,
+                playing = vm.playing,
                 progress = progress,
+                shuffle = vm.shuffle,
+                repeat = vm.repeat,
+                favourite = vm.current!!.id in vm.favourites,
                 onBack = { fullPlayer = false },
                 onToggle = { vm.toggle() },
                 onNext = { vm.next() },
                 onPrevious = { vm.previous() },
                 onSeek = { vm.seek(it) },
-                favourite = current.id in favourites,
-                onFavourite = { vm.toggleFavourite(current.id) }
+                onShuffle = { vm.toggleShuffle() },
+                onRepeat = { vm.cycleRepeat() },
+                onFavourite = { vm.toggleFavourite(vm.current!!.id) }
             )
         } else {
             Column(
-                modifier = Modifier
+                Modifier
                     .fillMaxSize()
                     .padding(padding)
             ) {
                 Row(
-                    modifier = Modifier
+                    Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 22.dp, vertical = 18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            "MK MUSIFY",
-                            fontSize = 23.sp,
+                            "VANTA",
+                            fontSize = 27.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Charcoal,
-                            letterSpacing = 2.sp
+                            letterSpacing = 4.sp
                         )
                         Text(
-                            "Your music, your moment.",
+                            "Your music. Your moment.",
                             color = Grey,
                             fontSize = 12.sp
                         )
                     }
-                    Text("♪", fontSize = 30.sp, color = Charcoal)
+                    Text("♪", fontSize = 32.sp, color = Charcoal)
                 }
 
-                when (tab) {
-                    "Home" -> {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(
-                                start = 20.dp,
-                                end = 20.dp,
-                                bottom = 20.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                if (!allowed) {
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(25.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text("♫", fontSize = 65.sp, color = Charcoal)
+                        Spacer(Modifier.height(15.dp))
+                        Text(
+                            "Your music library",
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Charcoal
+                        )
+                        Text(
+                            "Allow audio access to find music on your phone.",
+                            color = Grey
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Button(
+                            onClick = { permissionLauncher.launch(permission) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Charcoal
+                            )
                         ) {
-                            item {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(24.dp))
-                                        .background(Charcoal)
-                                        .padding(24.dp)
-                                ) {
-                                    Column {
-                                        Text(
-                                            "YOUR SOUND.",
-                                            color = WarmGrey,
-                                            fontSize = 12.sp,
-                                            letterSpacing = 2.sp
-                                        )
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            "Feel the\nMusic.",
-                                            color = Color.White,
-                                            fontSize = 34.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            lineHeight = 39.sp
-                                        )
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            "Discover your favourite sound.",
-                                            color = Color.LightGray,
-                                            fontSize = 13.sp
-                                        )
-                                    }
-                                }
-                            }
-
-                            item {
-                                Text(
-                                    "Recently Added",
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Charcoal
-                                )
-                            }
-
-                            items(catalog) { track ->
-                                TrackRow(
-                                    track = track,
-                                    favourite = track.id in favourites,
-                                    onClick = { vm.play(track) },
-                                    onFavourite = {
-                                        vm.toggleFavourite(track.id)
-                                    }
-                                )
-                            }
+                            Text("Allow Audio Access")
                         }
                     }
-
-                    "Search" -> {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 20.dp)
-                        ) {
-                            Text(
-                                "Search music",
-                                fontSize = 25.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Charcoal
-                            )
-                            Spacer(Modifier.height(15.dp))
-                            OutlinedTextField(
-                                value = search,
-                                onValueChange = { search = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text("Songs, artists, albums") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Charcoal,
-                                    unfocusedBorderColor = WarmGrey
-                                )
-                            )
-                            Spacer(Modifier.height(15.dp))
-                            val results = catalog.filter {
-                                it.title.contains(search, true) ||
-                                it.artist.contains(search, true) ||
-                                it.album.contains(search, true)
-                            }
-                            LazyColumn {
-                                items(results) { track ->
-                                    TrackRow(
-                                        track = track,
-                                        favourite = track.id in favourites,
-                                        onClick = { vm.play(track) },
-                                        onFavourite = {
-                                            vm.toggleFavourite(track.id)
+                } else {
+                    when (tab) {
+                        "Home" -> {
+                            LazyColumn(
+                                Modifier.weight(1f),
+                                contentPadding = PaddingValues(
+                                    start = 20.dp,
+                                    end = 20.dp,
+                                    bottom = 15.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(13.dp)
+                            ) {
+                                item {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(24.dp))
+                                            .background(Charcoal)
+                                            .padding(24.dp)
+                                    ) {
+                                        Column {
+                                            Text(
+                                                "YOUR SOUND.",
+                                                color = WarmGrey,
+                                                fontSize = 12.sp,
+                                                letterSpacing = 2.sp
+                                            )
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(
+                                                "Feel the\nMusic.",
+                                                color = Color.White,
+                                                fontSize = 35.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                lineHeight = 40.sp
+                                            )
+                                            Text(
+                                                "${vm.tracks.size} songs on your device",
+                                                color = Color.LightGray,
+                                                fontSize = 13.sp
+                                            )
                                         }
-                                    )
+                                    }
                                 }
-                            }
-                        }
-                    }
 
-                    "Library" -> {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 20.dp)
-                        ) {
-                            Text(
-                                "Your Library",
-                                fontSize = 25.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Charcoal
-                            )
-                            Spacer(Modifier.height(18.dp))
-                            Text(
-                                "♡  Favourite Songs",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Grey
-                            )
-                            Spacer(Modifier.height(10.dp))
-
-                            val favTracks = catalog.filter {
-                                it.id in favourites
-                            }
-
-                            if (favTracks.isEmpty()) {
-                                Text(
-                                    "No favourites yet",
-                                    color = Grey,
-                                    modifier = Modifier.padding(12.dp)
-                                )
-                            } else {
-                                LazyColumn {
-                                    items(favTracks) { track ->
-                                        TrackRow(
-                                            track = track,
-                                            favourite = true,
-                                            onClick = { vm.play(track) },
-                                            onFavourite = {
-                                                vm.toggleFavourite(track.id)
+                                item {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "Your Songs",
+                                            fontSize = 21.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Charcoal,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            "↻ Refresh",
+                                            color = Grey,
+                                            modifier = Modifier.clickable {
+                                                vm.scanDeviceAudio()
                                             }
                                         )
                                     }
                                 }
+
+                                if (vm.tracks.isEmpty()) {
+                                    item {
+                                        EmptyMessage("No music found on your device.")
+                                    }
+                                }
+
+                                items(vm.tracks, key = { it.id }) { track ->
+                                    TrackRow(
+                                        track,
+                                        track.id in vm.favourites,
+                                        { vm.play(track) },
+                                        { vm.toggleFavourite(track.id) }
+                                    )
+                                }
+                            }
+                        }
+
+                        "Search" -> {
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 20.dp)
+                            ) {
+                                Text(
+                                    "Search music",
+                                    fontSize = 25.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Charcoal
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                OutlinedTextField(
+                                    value = search,
+                                    onValueChange = { search = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    placeholder = { Text("Songs, artists, albums") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                Spacer(Modifier.height(12.dp))
+
+                                val results = vm.tracks.filter {
+                                    it.title.contains(search, true) ||
+                                    it.artist.contains(search, true) ||
+                                    it.album.contains(search, true)
+                                }
+
+                                LazyColumn {
+                                    items(results, key = { it.id }) { track ->
+                                        TrackRow(
+                                            track,
+                                            track.id in vm.favourites,
+                                            { vm.play(track) },
+                                            { vm.toggleFavourite(track.id) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        "Library" -> {
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 20.dp)
+                            ) {
+                                Text(
+                                    "Your Library",
+                                    fontSize = 25.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Charcoal
+                                )
+                                Spacer(Modifier.height(15.dp))
+                                Text(
+                                    "♥  Favourite Songs",
+                                    color = Grey,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.height(10.dp))
+
+                                val favTracks = vm.tracks.filter {
+                                    it.id in vm.favourites
+                                }
+
+                                if (favTracks.isEmpty()) {
+                                    EmptyMessage("No favourite songs yet.")
+                                } else {
+                                    LazyColumn {
+                                        items(favTracks, key = { it.id }) { track ->
+                                            TrackRow(
+                                                track,
+                                                true,
+                                                { vm.play(track) },
+                                                { vm.toggleFavourite(track.id) }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                if (current != null && !fullPlayer) {
+                if (vm.current != null && !fullPlayer) {
                     MiniPlayer(
-                        track = current,
-                        playing = playing,
-                        onOpen = { fullPlayer = true },
-                        onToggle = { vm.toggle() },
-                        onNext = { vm.next() }
+                        vm.current!!,
+                        vm.playing,
+                        { fullPlayer = true },
+                        { vm.toggle() },
+                        { vm.next() }
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+fun EmptyMessage(message: String) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(25.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(message, color = Grey)
     }
 }
 
@@ -334,8 +420,7 @@ fun NavItem(
         Text(
             label,
             fontSize = 11.sp,
-            color = if (selected == label) Charcoal else Grey,
-            fontWeight = if (selected == label) FontWeight.Bold else FontWeight.Normal
+            color = if (selected == label) Charcoal else Grey
         )
     }
 }
@@ -348,7 +433,7 @@ fun TrackRow(
     onFavourite: () -> Unit
 ) {
     Row(
-        modifier = Modifier
+        Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(17.dp))
             .background(CardWhite)
@@ -357,7 +442,7 @@ fun TrackRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            modifier = Modifier
+            Modifier
                 .size(53.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(Charcoal),
@@ -368,23 +453,25 @@ fun TrackRow(
 
         Spacer(Modifier.width(13.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(Modifier.weight(1f)) {
             Text(
                 track.title,
                 fontWeight = FontWeight.Bold,
                 color = Charcoal,
-                fontSize = 15.sp
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 track.artist,
                 color = Grey,
-                fontSize = 12.sp
+                fontSize = 12.sp,
+                maxLines = 1
             )
         }
 
         Text(
             if (favourite) "♥" else "♡",
-            color = if (favourite) Charcoal else Grey,
+            color = Charcoal,
             fontSize = 23.sp,
             modifier = Modifier
                 .clickable { onFavourite() }
@@ -402,7 +489,7 @@ fun MiniPlayer(
     onNext: () -> Unit
 ) {
     Row(
-        modifier = Modifier
+        Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 7.dp)
             .clip(RoundedCornerShape(17.dp))
@@ -413,30 +500,30 @@ fun MiniPlayer(
     ) {
         Text("♪", color = Color.White, fontSize = 25.sp)
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(Modifier.weight(1f)) {
             Text(
                 track.title,
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
+                maxLines = 1
             )
-            Text(track.artist, color = Color.LightGray, fontSize = 11.sp)
+            Text(
+                track.artist,
+                color = Color.LightGray,
+                fontSize = 11.sp
+            )
         }
         Text(
             if (playing) "Ⅱ" else "▶",
             color = Color.White,
             fontSize = 20.sp,
-            modifier = Modifier
-                .clickable { onToggle() }
-                .padding(8.dp)
+            modifier = Modifier.clickable { onToggle() }.padding(8.dp)
         )
         Text(
             "»",
             color = Color.White,
             fontSize = 24.sp,
-            modifier = Modifier
-                .clickable { onNext() }
-                .padding(5.dp)
+            modifier = Modifier.clickable { onNext() }.padding(5.dp)
         )
     }
 }
@@ -446,23 +533,27 @@ fun FullPlayer(
     track: Track,
     playing: Boolean,
     progress: Float,
+    shuffle: Boolean,
+    repeat: Int,
+    favourite: Boolean,
     onBack: () -> Unit,
     onToggle: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeek: (Float) -> Unit,
-    favourite: Boolean,
+    onShuffle: () -> Unit,
+    onRepeat: () -> Unit,
     onFavourite: () -> Unit
 ) {
     Column(
-        modifier = Modifier
+        Modifier
             .fillMaxSize()
             .background(Ivory)
             .padding(horizontal = 25.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -485,7 +576,7 @@ fun FullPlayer(
         Spacer(Modifier.weight(1f))
 
         Box(
-            modifier = Modifier
+            Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(28.dp))
@@ -493,29 +584,30 @@ fun FullPlayer(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                "MK\n♪",
+                "VANTA\n♪",
                 color = Color.White,
-                fontSize = 65.sp,
+                fontSize = 55.sp,
                 fontWeight = FontWeight.Bold,
-                lineHeight = 75.sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                lineHeight = 65.sp
             )
         }
 
-        Spacer(Modifier.height(35.dp))
+        Spacer(Modifier.height(30.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(Modifier.weight(1f)) {
                 Text(
                     track.title,
-                    fontSize = 23.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Charcoal
+                    color = Charcoal,
+                    maxLines = 1
                 )
-                Text(track.artist, color = Grey, fontSize = 14.sp)
+                Text(track.artist, color = Grey)
+                Text(track.album, color = WarmGrey, fontSize = 12.sp)
             }
             Text(
                 if (favourite) "♥" else "♡",
@@ -524,8 +616,6 @@ fun FullPlayer(
                 modifier = Modifier.clickable { onFavourite() }
             )
         }
-
-        Spacer(Modifier.height(20.dp))
 
         Slider(
             value = progress,
@@ -538,28 +628,25 @@ fun FullPlayer(
             )
         )
 
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Text("♪", color = Grey, fontSize = 12.sp)
-            Spacer(Modifier.weight(1f))
-            Text("MK MUSIFY", color = Grey, fontSize = 12.sp)
-        }
-
-        Spacer(Modifier.height(20.dp))
-
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Text(
+                if (shuffle) "🔀" else "⇄",
+                fontSize = 22.sp,
+                color = if (shuffle) Charcoal else Grey,
+                modifier = Modifier.clickable { onShuffle() }
+            )
             Text(
                 "|◀",
                 fontSize = 27.sp,
                 color = Charcoal,
                 modifier = Modifier.clickable { onPrevious() }
             )
-
             Box(
-                modifier = Modifier
+                Modifier
                     .size(68.dp)
                     .clip(CircleShape)
                     .background(Charcoal)
@@ -572,12 +659,21 @@ fun FullPlayer(
                     fontSize = 26.sp
                 )
             }
-
             Text(
                 "▶|",
                 fontSize = 27.sp,
                 color = Charcoal,
                 modifier = Modifier.clickable { onNext() }
+            )
+            Text(
+                when (repeat) {
+                    Player.REPEAT_MODE_ALL -> "🔁"
+                    Player.REPEAT_MODE_ONE -> "🔂"
+                    else -> "↻"
+                },
+                fontSize = 22.sp,
+                color = if (repeat == Player.REPEAT_MODE_OFF) Grey else Charcoal,
+                modifier = Modifier.clickable { onRepeat() }
             )
         }
 
