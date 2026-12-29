@@ -31,6 +31,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var loading by mutableStateOf(false)
         private set
 
+    var shuffle by mutableStateOf(false)
+        private set
+
+    var repeat by mutableStateOf(Player.REPEAT_MODE_OFF)
+        private set
+
     private val prefs =
         app.getSharedPreferences("library", Context.MODE_PRIVATE)
 
@@ -40,14 +46,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private var player: MediaController? = null
-    private var shuffleEnabled = false
 
     private val future = MediaController.Builder(
         app,
-        SessionToken(
-            app,
-            ComponentName(app, PlaybackService::class.java)
-        )
+        SessionToken(app, ComponentName(app, PlaybackService::class.java))
     ).buildAsync()
 
     init {
@@ -70,6 +72,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 loading = false
             }
         }, ContextCompat.getMainExecutor(app))
+    }
+
+    private fun sync(p: Player) {
+        val id = p.currentMediaItem?.mediaId
+        current = tracks.find { it.id == id }
+        playing = p.isPlaying
+        shuffle = p.shuffleModeEnabled
+        repeat = p.repeatMode
     }
 
     fun scanDeviceAudio() {
@@ -96,16 +106,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
             )?.use { cursor ->
 
-                val idColumn =
-                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleColumn =
-                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val artistColumn =
-                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                val albumColumn =
-                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                val durationColumn =
-                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val idColumn = cursor.getColumnIndexOrThrow(
+                    MediaStore.Audio.Media._ID
+                )
+                val titleColumn = cursor.getColumnIndexOrThrow(
+                    MediaStore.Audio.Media.TITLE
+                )
+                val artistColumn = cursor.getColumnIndexOrThrow(
+                    MediaStore.Audio.Media.ARTIST
+                )
+                val albumColumn = cursor.getColumnIndexOrThrow(
+                    MediaStore.Audio.Media.ALBUM
+                )
+                val durationColumn = cursor.getColumnIndexOrThrow(
+                    MediaStore.Audio.Media.DURATION
+                )
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idColumn)
@@ -118,7 +133,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     found.add(
                         Track(
                             id = id.toString(),
-                            title = cursor.getString(titleColumn) ?: "Unknown title",
+                            title = cursor.getString(titleColumn)
+                                ?: "Unknown title",
                             artist = cursor.getString(artistColumn)
                                 ?.takeIf { it != "<unknown>" }
                                 ?: "Unknown artist",
@@ -132,17 +148,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         } catch (_: Exception) {
-            // Permission or MediaStore error.
+            // MediaStore or permission error
         }
 
         tracks = found
         loading = false
-    }
-
-    private fun sync(p: Player) {
-        val id = p.currentMediaItem?.mediaId
-        current = tracks.find { it.id == id }
-        playing = p.isPlaying
     }
 
     fun play(track: Track) {
@@ -166,7 +176,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         p.setMediaItems(items, index, 0L)
-        p.shuffleModeEnabled = shuffleEnabled
+        p.shuffleModeEnabled = shuffle
+        p.repeatMode = repeat
         p.prepare()
         p.play()
     }
@@ -188,14 +199,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun seek(fraction: Float) {
         player?.let {
             if (it.duration > 0) {
-                val safeFraction = fraction.coerceIn(0f, 1f)
-                it.seekTo((it.duration * safeFraction).toLong())
+                val safe = fraction.coerceIn(0f, 1f)
+                it.seekTo((it.duration * safe).toLong())
             }
         }
     }
 
     fun progress(): Float {
         val p = player ?: return 0f
+
         return if (p.duration > 0) {
             (p.currentPosition.toFloat() / p.duration)
                 .coerceIn(0f, 1f)
@@ -205,23 +217,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleShuffle() {
-        shuffleEnabled = !shuffleEnabled
-        player?.shuffleModeEnabled = shuffleEnabled
+        shuffle = !shuffle
+        player?.shuffleModeEnabled = shuffle
     }
 
-    fun isShuffleEnabled(): Boolean = shuffleEnabled
-
     fun toggleRepeat() {
-        val p = player ?: return
-        p.repeatMode = when (p.repeatMode) {
+        cycleRepeat()
+    }
+
+    fun cycleRepeat() {
+        repeat = when (repeat) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
-    }
 
-    fun repeatMode(): Int =
-        player?.repeatMode ?: Player.REPEAT_MODE_OFF
+        player?.repeatMode = repeat
+    }
 
     fun toggleFavourite(id: String) {
         favourites = if (id in favourites) {
