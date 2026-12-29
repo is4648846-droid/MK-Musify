@@ -1,4 +1,3 @@
-
 package com.mkmusify.app
 
 import android.app.Application
@@ -6,6 +5,8 @@ import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.provider.MediaStore
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -44,6 +45,45 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.getStringSet("fav", emptySet())?.toSet() ?: emptySet()
     )
         private set
+
+    var paletteId by mutableStateOf(prefs.getString("palette", "violet") ?: "violet")
+        private set
+    var speed by mutableStateOf(1f)
+        private set
+    var sleepMinutes by mutableStateOf(0)
+        private set
+    private val timer = Handler(Looper.getMainLooper())
+    private val stopPlayback = Runnable {
+        player?.pause()
+        sleepMinutes = 0
+    }
+
+    fun setPalette(id: String) {
+        if (musifyPalettes.any { it.id == id }) {
+            paletteId = id
+            prefs.edit().putString("palette", id).apply()
+        }
+    }
+
+    fun lyrics(id: String): String = prefs.getString("lyrics:$id", "") ?: ""
+
+    fun saveLyrics(id: String, value: String) {
+        prefs.edit().putString("lyrics:$id", value).apply()
+    }
+
+    fun positionMs(): Long = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+
+    fun cycleSpeed() {
+        val options = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+        speed = options[(options.indexOf(speed) + 1) % options.size]
+        player?.setPlaybackSpeed(speed)
+    }
+
+    fun setSleepTimer(minutes: Int) {
+        timer.removeCallbacks(stopPlayback)
+        sleepMinutes = minutes.coerceAtLeast(0)
+        if (sleepMinutes > 0) timer.postDelayed(stopPlayback, sleepMinutes * 60_000L)
+    }
 
     private var player: MediaController? = null
 
@@ -248,6 +288,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        timer.removeCallbacks(stopPlayback)
         MediaController.releaseFuture(future)
         super.onCleared()
     }

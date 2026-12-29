@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -31,11 +32,11 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
 
-private val Ivory = Color(0xFFF5F4F0)
-private val Charcoal = Color(0xFF242424)
-private val CardWhite = Color.White
-private val Grey = Color(0xFF858585)
-private val WarmGrey = Color(0xFFA49B8C)
+private val Ivory: Color @Composable get() = LocalMusifyPalette.current.background
+private val Charcoal: Color @Composable get() = LocalMusifyPalette.current.foreground
+private val CardWhite: Color @Composable get() = LocalMusifyPalette.current.card
+private val Grey: Color @Composable get() = LocalMusifyPalette.current.muted
+private val WarmGrey: Color @Composable get() = LocalMusifyPalette.current.accent
 
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<PlayerViewModel>()
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MusifyTheme {
+            MusifyTheme(vm.paletteId) {
                 VantaApp(vm)
             }
         }
@@ -51,18 +52,18 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun MusifyTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = Charcoal,
-            onPrimary = Color.White,
-            background = Ivory,
-            surface = CardWhite,
-            onSurface = Charcoal,
-            secondary = WarmGrey
-        ),
-        content = content
-    )
+fun MusifyTheme(paletteId: String, content: @Composable () -> Unit) {
+    val palette = musifyPalettes.firstOrNull { it.id == paletteId } ?: musifyPalettes.first()
+    CompositionLocalProvider(LocalMusifyPalette provides palette) {
+        val scheme = if (palette.dark) darkColorScheme(
+            primary = palette.accent, background = palette.background,
+            surface = palette.card, onSurface = palette.foreground
+        ) else lightColorScheme(
+            primary = palette.accent, background = palette.background,
+            surface = palette.card, onSurface = palette.foreground
+        )
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }
 
 @Composable
@@ -72,6 +73,17 @@ fun VantaApp(vm: PlayerViewModel) {
     var search by remember { mutableStateOf("") }
     var fullPlayer by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
+    var showSleep by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(vm.current?.id) { showLyrics = false }
+    if (showSettings) PaletteDialog(vm.paletteId, { vm.setPalette(it); showSettings = false }, { showSettings = false })
+    if (showLyrics && vm.current != null) {
+        val id = vm.current!!.id
+        LyricsDialog(vm.current!!, vm.lyrics(id), positionMs, { vm.saveLyrics(id, it) }, { showLyrics = false })
+    }
+    if (showSleep) SleepDialog(vm.sleepMinutes, { vm.setSleepTimer(it); showSleep = false }, { showSleep = false })
 
     val permission = remember {
         if (Build.VERSION.SDK_INT >= 33) {
@@ -104,6 +116,7 @@ fun VantaApp(vm: PlayerViewModel) {
     LaunchedEffect(vm.current, vm.playing) {
         while (true) {
             progress = vm.progress()
+            positionMs = vm.positionMs()
             delay(500)
         }
     }
@@ -142,7 +155,11 @@ fun VantaApp(vm: PlayerViewModel) {
                 onSeek = { vm.seek(it) },
                 onShuffle = { vm.toggleShuffle() },
                 onRepeat = { vm.cycleRepeat() },
-                onFavourite = { vm.toggleFavourite(vm.current!!.id) }
+                onFavourite = { vm.toggleFavourite(vm.current!!.id) },
+                speed = vm.speed,
+                onSpeed = { vm.cycleSpeed() },
+                onLyrics = { showLyrics = true },
+                onSleep = { showSleep = true }
             )
         } else {
             Column(
@@ -165,12 +182,13 @@ fun VantaApp(vm: PlayerViewModel) {
                             letterSpacing = 4.sp
                         )
                         Text(
-                            "Your music. Your moment.",
+                            "Your music. Your moment. · Creator: KANON",
                             color = Grey,
                             fontSize = 12.sp
                         )
                     }
-                    Text("♪", fontSize = 32.sp, color = Charcoal)
+                    Text("⚙", fontSize = 30.sp, color = Charcoal,
+                        modifier = Modifier.clip(CircleShape).clickable { showSettings = true }.padding(8.dp))
                 }
 
                 if (!allowed) {
@@ -221,7 +239,7 @@ fun VantaApp(vm: PlayerViewModel) {
                                         Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(24.dp))
-                                            .background(Charcoal)
+                                            .background(Brush.linearGradient(listOf(Color(0xFF202331), LocalMusifyPalette.current.accent)))
                                             .padding(24.dp)
                                     ) {
                                         Column {
@@ -543,7 +561,11 @@ fun FullPlayer(
     onSeek: (Float) -> Unit,
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
-    onFavourite: () -> Unit
+    onFavourite: () -> Unit,
+    speed: Float,
+    onSpeed: () -> Unit,
+    onLyrics: () -> Unit,
+    onSleep: () -> Unit
 ) {
     Column(
         Modifier
@@ -578,9 +600,10 @@ fun FullPlayer(
         Box(
             Modifier
                 .fillMaxWidth()
+                .heightIn(max = 290.dp)
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(28.dp))
-                .background(Charcoal),
+                .background(Brush.linearGradient(listOf(Color(0xFF202331), LocalMusifyPalette.current.accent))),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -677,6 +700,11 @@ fun FullPlayer(
             )
         }
 
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            TextButton(onClick = onLyrics) { Text("Lyrics") }
+            TextButton(onClick = onSpeed) { Text("${speed}×") }
+            TextButton(onClick = onSleep) { Text("Sleep") }
+        }
     }
 }
