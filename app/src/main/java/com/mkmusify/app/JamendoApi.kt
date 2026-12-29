@@ -18,7 +18,6 @@ data class JamendoTrack(
 
 object JamendoApi {
 
-    // Official test client ID. Testing only.
     private const val CLIENT_ID = "709fa152"
 
     fun search(
@@ -28,53 +27,15 @@ object JamendoApi {
     ) {
         Thread {
             val result = runCatching {
-                val song = URLEncoder.encode(title, "UTF-8")
-                val singer = URLEncoder.encode(artist, "UTF-8")
+                val exact = request(
+                    "namesearch=${encode(title)}" +
+                    "&artist_name=${encode(artist)}"
+                )
 
-                val address =
-                    "https://api.jamendo.com/v3.0/tracks/" +
-                    "?client_id=$CLIENT_ID" +
-                    "&format=json" +
-                    "&namesearch=$song" +
-                    "&artist_name=$singer" +
-                    "&include=licenses" +
-                    "&audioformat=mp31" +
-                    "&limit=10"
-
-                val connection =
-                    URL(address).openConnection() as HttpURLConnection
-
-                connection.connectTimeout = 15000
-                connection.readTimeout = 15000
-                connection.requestMethod = "GET"
-
-                try {
-                    val response =
-                        connection.inputStream.bufferedReader().use {
-                            it.readText()
-                        }
-
-                    val results =
-                        JSONObject(response).getJSONArray("results")
-
-                    (0 until results.length()).mapNotNull { index ->
-                        val item = results.getJSONObject(index)
-                        val audio = item.optString("audio")
-
-                        if (audio.isBlank()) {
-                            null
-                        } else {
-                            JamendoTrack(
-                                id = item.optString("id"),
-                                title = item.optString("name"),
-                                artist = item.optString("artist_name"),
-                                audioUrl = audio,
-                                licenseUrl = item.optString("license_ccurl")
-                            )
-                        }
-                    }
-                } finally {
-                    connection.disconnect()
+                if (exact.isNotEmpty()) {
+                    exact
+                } else {
+                    request("fuzzytags=pop")
                 }
             }
 
@@ -82,5 +43,53 @@ object JamendoApi {
                 callback(result)
             }
         }.start()
+    }
+
+    private fun encode(value: String): String =
+        URLEncoder.encode(value, "UTF-8")
+
+    private fun request(filters: String): List<JamendoTrack> {
+        val address =
+            "https://api.jamendo.com/v3.0/tracks/" +
+            "?client_id=$CLIENT_ID" +
+            "&format=json" +
+            "&include=licenses" +
+            "&audioformat=mp31" +
+            "&limit=10&$filters"
+
+        val connection =
+            URL(address).openConnection() as HttpURLConnection
+
+        connection.connectTimeout = 15000
+        connection.readTimeout = 15000
+
+        try {
+            val response =
+                connection.inputStream.bufferedReader().use {
+                    it.readText()
+                }
+
+            val results =
+                JSONObject(response).getJSONArray("results")
+
+            return (0 until results.length()).mapNotNull { index ->
+                val item = results.getJSONObject(index)
+                val audio = item.optString("audio")
+
+                if (audio.isBlank()) {
+                    null
+                } else {
+                    JamendoTrack(
+                        id = item.optString("id"),
+                        title = item.optString("name"),
+                        artist = item.optString("artist_name"),
+                        audioUrl = audio,
+                        licenseUrl = item.optString("license_ccurl")
+                    )
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
     }
 }
