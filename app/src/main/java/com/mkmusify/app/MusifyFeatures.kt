@@ -60,10 +60,10 @@ fun SleepDialog(minutes: Int, onSelect: (Int) -> Unit, onClose: () -> Unit) {
     AlertDialog(onDismissRequest = onClose, title = { Text("Sleep timer") },
         text = {
             Column {
-                Text(if (minutes > 0) "Timer set for " + minutes + " minutes" else "Timer is off")
+                Text(if (minutes > 0) "Timer set for $minutes minutes" else "Timer is off")
                 listOf(0, 15, 30, 45, 60).forEach { value ->
                     TextButton(onClick = { onSelect(value) }) {
-                        Text(if (value == 0) "Off" else value.toString() + " minutes")
+                        Text(if (value == 0) "Off" else "$value minutes")
                     }
                 }
             }
@@ -73,7 +73,7 @@ fun SleepDialog(minutes: Int, onSelect: (Int) -> Unit, onClose: () -> Unit) {
 data class LyricLine(val timeMs: Long, val text: String)
 
 fun parseLyrics(text: String): List<LyricLine> {
-    val stamp = Regex("""[(d{1,3}):(d{2})(?:[.:](d{1,3}))?]""")
+    val stamp = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]""")
     return text.lineSequence().flatMap { line ->
         val matches = stamp.findAll(line).toList()
         val words = stamp.replace(line, "").trim()
@@ -98,7 +98,7 @@ fun LyricsDialog(track: Track, initial: String, positionMs: Long,
     LaunchedEffect(active, editing) {
         if (!editing && active >= 0) listState.animateScrollToItem(active)
     }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Lyrics · " + track.title) },
+    AlertDialog(onDismissRequest = onClose, title = { Text("Lyrics · ${track.title}") },
         text = {
             if (editing) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it },
