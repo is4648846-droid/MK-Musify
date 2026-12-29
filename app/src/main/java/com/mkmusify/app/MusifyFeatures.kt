@@ -24,14 +24,12 @@ data class MusifyPalette(
 )
 
 val musifyPalettes = listOf(
-    MusifyPalette("violet", "Violet", false, Color(0xFFF5F2FA), Color.White,
-        Color(0xFF252132), Color(0xFF625B70), Color(0xFF7151A8)),
-    MusifyPalette("ocean", "Ocean", false, Color(0xFFEDF6F7), Color.White,
-        Color(0xFF18343B), Color(0xFF526B73), Color(0xFF18798B)),
-    MusifyPalette("sunset", "Sunset", false, Color(0xFFFFF3EA), Color(0xFFFFFBF7),
-        Color(0xFF392820), Color(0xFF795D50), Color(0xFFB45232)),
-    MusifyPalette("night", "Night", true, Color(0xFF171720), Color(0xFF262633),
-        Color(0xFFF1EDF9), Color(0xFFB5ADC5), Color(0xFF9872D4))
+    MusifyPalette("neon", "Neon Pulse", true, Color(0xFF170E2C), Color(0xFF281943),
+        Color(0xFFF9EFFF), Color(0xFFC5B3D8), Color(0xFFE582FF)),
+    MusifyPalette("vinyl", "Velvet Vinyl", false, Color(0xFFF6E8D1), Color(0xFFFFF3DF),
+        Color(0xFF35241D), Color(0xFF73513D), Color(0xFFA44932)),
+    MusifyPalette("glass", "Aqua Glass", true, Color(0xFF082B38), Color(0xFF103E4B),
+        Color(0xFFE5FFF8), Color(0xFFA0CAC5), Color(0xFF57DDC4))
 )
 
 val LocalMusifyPalette = staticCompositionLocalOf { musifyPalettes.first() }

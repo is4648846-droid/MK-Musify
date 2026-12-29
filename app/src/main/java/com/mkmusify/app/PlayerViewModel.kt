@@ -46,7 +46,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     )
         private set
 
-    var paletteId by mutableStateOf(prefs.getString("palette", "violet") ?: "violet")
+    var paletteId by mutableStateOf(when (val saved = prefs.getString("palette", "neon")) {
+        "neon", "vinyl", "glass" -> saved
+        "sunset" -> "vinyl"
+        "ocean" -> "glass"
+        else -> "neon"
+    })
         private set
     var speed by mutableStateOf(1f)
         private set
