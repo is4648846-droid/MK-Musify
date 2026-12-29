@@ -1,10 +1,9 @@
-
 package com.mkmusify.app
 
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
-import android.widget.Toast
+import android.provider.MediaStore
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -16,24 +15,30 @@ import androidx.media3.session.SessionToken
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
+    var tracks by mutableStateOf<List<Track>>(emptyList())
+        private set
+
     var current by mutableStateOf<Track?>(null)
         private set
 
     var playing by mutableStateOf(false)
         private set
 
+    var shuffle by mutableStateOf(false)
+        private set
+
+    var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
+        private set
+
     private val prefs =
-        app.getSharedPreferences("library", Context.MODE_PRIVATE)
+        app.getSharedPreferences("vanta_library", Context.MODE_PRIVATE)
 
     var favourites by mutableStateOf(
-        prefs.getStringSet("fav", emptySet())!!.toSet()
+        prefs.getStringSet("fav", emptySet())?.toSet() ?: emptySet()
     )
         private set
 
     private var player: MediaController? = null
-
-    private var activeCatalogTrack: Track? = null
-    private var jamendoQueue: List<JamendoTrack> = emptyList()
 
     private val future = MediaController.Builder(
         app,
@@ -42,111 +47,97 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         future.addListener({
-            if (future.isCancelled) return@addListener
-
-            player = future.get().also { p ->
-                p.addListener(object : Player.Listener {
-                    override fun onEvents(
-                        player: Player,
-                        events: Player.Events
-                    ) {
-                        sync(player)
-                    }
-                })
-                sync(p)
+            runCatching {
+                player = future.get().also { p ->
+                    p.addListener(object : Player.Listener {
+                        override fun onEvents(
+                            player: Player,
+                            events: Player.Events
+                        ) {
+                            sync(player)
+                        }
+                    })
+                    sync(p)
+                }
             }
         }, ContextCompat.getMainExecutor(app))
     }
 
-    private fun sync(p: Player) {
-        val item = p.currentMediaItem
-        val active = activeCatalogTrack
+    fun scanDeviceAudio() {
+        val resolver = getApplication<Application>().contentResolver
+        val found = mutableListOf<Track>()
 
-        current = if (
-            active != null &&
-            item?.mediaId == active.id &&
-            p.currentMediaItemIndex in jamendoQueue.indices
-        ) {
-            val found = jamendoQueue[p.currentMediaItemIndex]
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
 
-            active.copy(
-                title = found.title,
-                artist = found.artist,
-                album = "Jamendo Music",
-                res = null
-            )
-        } else {
-            catalog.find { it.id == item?.mediaId }
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.DURATION
+        )
+
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+
+        runCatching {
+            resolver.query(
+                collection,
+                projection,
+                selection,
+                null,
+                "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            )?.use { cursor ->
+
+                val idColumn =
+                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleColumn =
+                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val artistColumn =
+                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                val albumColumn =
+                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+                val durationColumn =
+                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idColumn)
+                    val uri = MediaStore.Audio.Media
+                        .getContentUri(MediaStore.VOLUME_EXTERNAL)
+                        .buildUpon()
+                        .appendPath(id.toString())
+                        .build()
+                        .toString()
+
+                    found.add(
+                        Track(
+                            id = uri,
+                            title = cursor.getString(titleColumn) ?: "Unknown title",
+                            artist = cursor.getString(artistColumn)
+                                ?.takeIf { it != "<unknown>" } ?: "Unknown artist",
+                            album = cursor.getString(albumColumn)
+                                ?.takeIf { it != "<unknown>" } ?: "Unknown album",
+                            uri = uri,
+                            duration = cursor.getLong(durationColumn)
+                        )
+                    )
+                }
+            }
         }
 
-        playing = p.isPlaying
+        tracks = found
     }
 
     fun play(track: Track) {
-        if (track.res != null) {
-            playLocal(track)
-            return
-        }
-
-        JamendoApi.search(track.title, track.artist) { result ->
-            result.onSuccess { tracks ->
-                if (tracks.isEmpty()) {
-                    showMessage("এই গানের অডিও পাওয়া যায়নি")
-                    return@onSuccess
-                }
-
-                val p = player
-                if (p == null) {
-                    showMessage("Player এখনো প্রস্তুত নয়")
-                    return@onSuccess
-                }
-
-                activeCatalogTrack = track
-                jamendoQueue = tracks
-
-                val items = tracks.map { song ->
-                    MediaItem.Builder()
-                        .setMediaId(track.id)
-                        .setUri(song.audioUrl)
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(song.title)
-                                .setArtist(song.artist)
-                                .setAlbumTitle("Jamendo Music")
-                                .build()
-                        )
-                        .build()
-                }
-
-                p.setMediaItems(items, 0, 0L)
-                p.repeatMode = Player.REPEAT_MODE_ALL
-                p.prepare()
-                p.play()
-            }.onFailure {
-                showMessage("গান খুঁজতে সমস্যা হয়েছে। Internet চেক করো।")
-            }
-        }
-    }
-
-    private fun playLocal(track: Track) {
         val p = player ?: return
-        val playableTracks = catalog.filter { it.res != null }
+        if (tracks.isEmpty()) return
 
-        val index = playableTracks.indexOfFirst {
-            it.id == track.id
-        }
+        val index = tracks.indexOfFirst { it.id == track.id }
+        if (index < 0) return
 
-        if (index == -1) return
-
-        activeCatalogTrack = null
-        jamendoQueue = emptyList()
-
-        val pkg = getApplication<Application>().packageName
-
-        val items = playableTracks.map { song ->
+        val items = tracks.map { song ->
             MediaItem.Builder()
                 .setMediaId(song.id)
-                .setUri("android.resource://$pkg/${song.res}")
+                .setUri(song.uri)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(song.title)
@@ -158,17 +149,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         p.setMediaItems(items, index, 0L)
-        p.repeatMode = Player.REPEAT_MODE_ALL
+        p.shuffleModeEnabled = shuffle
+        p.repeatMode = repeat
         p.prepare()
         p.play()
     }
 
-    private fun showMessage(message: String) {
-        Toast.makeText(
-            getApplication(),
-            message,
-            Toast.LENGTH_SHORT
-        ).show()
+    private fun sync(p: Player) {
+        current = tracks.find {
+            it.id == p.currentMediaItem?.mediaId
+        }
+        playing = p.isPlaying
+        shuffle = p.shuffleModeEnabled
+        repeat = p.repeatMode
     }
 
     fun toggle() {
@@ -188,26 +181,44 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun seek(fraction: Float) {
         player?.let {
             if (it.duration > 0) {
-                it.seekTo((it.duration * fraction).toLong())
+                it.seekTo((it.duration * fraction.coerceIn(0f, 1f)).toLong())
             }
         }
     }
 
-    fun progress(): Float =
+    fun progress(): Float {
+        val p = player ?: return 0f
+        return if (p.duration > 0) {
+            (p.currentPosition.toFloat() / p.duration).coerceIn(0f, 1f)
+        } else 0f
+    }
+
+    fun toggleShuffle() {
         player?.let {
-            if (it.duration > 0) {
-                it.currentPosition.toFloat() / it.duration
-            } else 0f
-        } ?: 0f
+            it.shuffleModeEnabled = !it.shuffleModeEnabled
+            shuffle = it.shuffleModeEnabled
+        }
+    }
+
+    fun cycleRepeat() {
+        player?.let {
+            repeat = when (it.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
+            it.repeatMode = repeat
+        }
+    }
 
     fun toggleFavourite(id: String) {
-        favourites =
-            if (id in favourites) favourites - id
-            else favourites + id
+        favourites = if (id in favourites) {
+            favourites - id
+        } else {
+            favourites + id
+        }
 
-        prefs.edit()
-            .putStringSet("fav", favourites)
-            .apply()
+        prefs.edit().putStringSet("fav", favourites).apply()
     }
 
     override fun onCleared() {
