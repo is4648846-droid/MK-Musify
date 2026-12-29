@@ -1,0 +1,12 @@
+<resources>
+    <string name="home">হোম</string>
+    <string name="search">খুঁজুন</string>
+    <string name="library">লাইব্রেরি</string>
+    <string name="search_hint">গান, শিল্পী, অ্যালবাম</string>
+    <string name="no_favourites">এখনও কোনো প্রিয় গান নেই</string>
+    <string name="no_results">কিছু পাওয়া যায়নি</string>
+    <string name="play">চালান</string>
+    <string name="pause">থামান</string>
+    <string name="next">পরেরটি</string>
+    <string name="previous">আগেরটি</string>
+</resources>

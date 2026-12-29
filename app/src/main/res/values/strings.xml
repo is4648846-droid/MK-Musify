@@ -1,0 +1,12 @@
+<resources>
+    <string name="home">Home</string>
+    <string name="search">Search</string>
+    <string name="library">Library</string>
+    <string name="search_hint">Songs, artists, albums</string>
+    <string name="no_favourites">No favourites yet</string>
+    <string name="no_results">No results</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="next">Next</string>
+    <string name="previous">Previous</string>
+</resources>
