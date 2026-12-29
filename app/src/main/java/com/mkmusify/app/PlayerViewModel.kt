@@ -1,10 +1,14 @@
+
 package com.mkmusify.app
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
 import android.provider.MediaStore
-import androidx.compose.runtime.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.media3.common.MediaItem
@@ -24,14 +28,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var playing by mutableStateOf(false)
         private set
 
-    var shuffle by mutableStateOf(false)
-        private set
-
-    var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
+    var loading by mutableStateOf(false)
         private set
 
     private val prefs =
-        app.getSharedPreferences("vanta_library", Context.MODE_PRIVATE)
+        app.getSharedPreferences("library", Context.MODE_PRIVATE)
 
     var favourites by mutableStateOf(
         prefs.getStringSet("fav", emptySet())?.toSet() ?: emptySet()
@@ -39,15 +40,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private var player: MediaController? = null
+    private var shuffleEnabled = false
 
     private val future = MediaController.Builder(
         app,
-        SessionToken(app, ComponentName(app, PlaybackService::class.java))
+        SessionToken(
+            app,
+            ComponentName(app, PlaybackService::class.java)
+        )
     ).buildAsync()
 
     init {
         future.addListener({
-            runCatching {
+            if (future.isCancelled) return@addListener
+
+            try {
                 player = future.get().also { p ->
                     p.addListener(object : Player.Listener {
                         override fun onEvents(
@@ -59,14 +66,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     })
                     sync(p)
                 }
+            } catch (_: Exception) {
+                loading = false
             }
         }, ContextCompat.getMainExecutor(app))
     }
 
     fun scanDeviceAudio() {
-        val resolver = getApplication<Application>().contentResolver
-        val found = mutableListOf<Track>()
+        val app = getApplication<Application>()
+        loading = true
 
+        val found = mutableListOf<Track>()
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
 
         val projection = arrayOf(
@@ -77,13 +87,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             MediaStore.Audio.Media.DURATION
         )
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
-
-        runCatching {
-            resolver.query(
+        try {
+            app.contentResolver.query(
                 collection,
                 projection,
-                selection,
+                "${MediaStore.Audio.Media.IS_MUSIC} != 0",
                 null,
                 "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
             )?.use { cursor ->
@@ -101,38 +109,47 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idColumn)
-                    val uri = MediaStore.Audio.Media
-                        .getContentUri(MediaStore.VOLUME_EXTERNAL)
-                        .buildUpon()
-                        .appendPath(id.toString())
-                        .build()
-                        .toString()
+
+                    val uri = ContentUris.withAppendedId(
+                        collection,
+                        id
+                    ).toString()
 
                     found.add(
                         Track(
-                            id = uri,
+                            id = id.toString(),
                             title = cursor.getString(titleColumn) ?: "Unknown title",
                             artist = cursor.getString(artistColumn)
-                                ?.takeIf { it != "<unknown>" } ?: "Unknown artist",
+                                ?.takeIf { it != "<unknown>" }
+                                ?: "Unknown artist",
                             album = cursor.getString(albumColumn)
-                                ?.takeIf { it != "<unknown>" } ?: "Unknown album",
+                                ?.takeIf { it != "<unknown>" }
+                                ?: "Unknown album",
                             uri = uri,
                             duration = cursor.getLong(durationColumn)
                         )
                     )
                 }
             }
+        } catch (_: Exception) {
+            // Permission or MediaStore error.
         }
 
         tracks = found
+        loading = false
+    }
+
+    private fun sync(p: Player) {
+        val id = p.currentMediaItem?.mediaId
+        current = tracks.find { it.id == id }
+        playing = p.isPlaying
     }
 
     fun play(track: Track) {
         val p = player ?: return
-        if (tracks.isEmpty()) return
 
         val index = tracks.indexOfFirst { it.id == track.id }
-        if (index < 0) return
+        if (index == -1) return
 
         val items = tracks.map { song ->
             MediaItem.Builder()
@@ -149,19 +166,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         p.setMediaItems(items, index, 0L)
-        p.shuffleModeEnabled = shuffle
-        p.repeatMode = repeat
+        p.shuffleModeEnabled = shuffleEnabled
         p.prepare()
         p.play()
-    }
-
-    private fun sync(p: Player) {
-        current = tracks.find {
-            it.id == p.currentMediaItem?.mediaId
-        }
-        playing = p.isPlaying
-        shuffle = p.shuffleModeEnabled
-        repeat = p.repeatMode
     }
 
     fun toggle() {
@@ -181,7 +188,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun seek(fraction: Float) {
         player?.let {
             if (it.duration > 0) {
-                it.seekTo((it.duration * fraction.coerceIn(0f, 1f)).toLong())
+                val safeFraction = fraction.coerceIn(0f, 1f)
+                it.seekTo((it.duration * safeFraction).toLong())
             }
         }
     }
@@ -189,27 +197,31 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun progress(): Float {
         val p = player ?: return 0f
         return if (p.duration > 0) {
-            (p.currentPosition.toFloat() / p.duration).coerceIn(0f, 1f)
-        } else 0f
+            (p.currentPosition.toFloat() / p.duration)
+                .coerceIn(0f, 1f)
+        } else {
+            0f
+        }
     }
 
     fun toggleShuffle() {
-        player?.let {
-            it.shuffleModeEnabled = !it.shuffleModeEnabled
-            shuffle = it.shuffleModeEnabled
+        shuffleEnabled = !shuffleEnabled
+        player?.shuffleModeEnabled = shuffleEnabled
+    }
+
+    fun isShuffleEnabled(): Boolean = shuffleEnabled
+
+    fun toggleRepeat() {
+        val p = player ?: return
+        p.repeatMode = when (p.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
         }
     }
 
-    fun cycleRepeat() {
-        player?.let {
-            repeat = when (it.repeatMode) {
-                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                else -> Player.REPEAT_MODE_OFF
-            }
-            it.repeatMode = repeat
-        }
-    }
+    fun repeatMode(): Int =
+        player?.repeatMode ?: Player.REPEAT_MODE_OFF
 
     fun toggleFavourite(id: String) {
         favourites = if (id in favourites) {
@@ -218,10 +230,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             favourites + id
         }
 
-        prefs.edit().putStringSet("fav", favourites).apply()
+        prefs.edit()
+            .putStringSet("fav", favourites.toSet())
+            .apply()
     }
 
     override fun onCleared() {
         MediaController.releaseFuture(future)
+        super.onCleared()
     }
 }
